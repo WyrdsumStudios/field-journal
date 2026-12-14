@@ -4430,12 +4430,27 @@ function paySummaryNode(cat,date){
 function payButton(){
   return h('button',{type:'button',class:'btn ghost',id:'payToggle','aria-expanded':payOpen?'true':'false','aria-pressed':payOpen?'true':'false',onclick:ev=>{ev.stopPropagation();togglePay()}},'Pay');
 }
+function openTimePicker(ev){
+  const input=ev&&ev.currentTarget;
+  if(!input||input.disabled||typeof input.showPicker!=='function')return;
+  try{input.showPicker()}catch(err){}
+}
 function shiftClock(id,label,value,extra){
   const shown=fmtClock(value);
+  extra=extra||{};
+  const userClick=extra.onclick;
+  const props=Object.assign({},extra,{
+    id,class:'field shift-time-input',type:'time',value:value||'','aria-label':label,
+    onclick:ev=>{
+      if(typeof userClick==='function')userClick(ev);
+      if(ev.defaultPrevented)return;
+      openTimePicker(ev);
+    }
+  });
   return h('label',{class:'lbl shift-clock-lbl'},
     label,
     h('span',{class:'shift-time'},
-      h('input',Object.assign({id,class:'field shift-time-input',type:'time',value:value||'','aria-label':label},extra)),
+      h('input',props),
       h('span',{class:'shift-time-face'+(shown?'':' empty'),'aria-hidden':'true'},shown||'Choose a time')));
 }
 function payFormNode(cat){
@@ -5114,7 +5129,7 @@ function flowPanel(cat){
 }
 function trackBoard(cat){
   const flow=cat.tracker==='flow';
-  return [flow?periodCard(cat,sel,false):null,trackCalendar(cat),trackerEntries(cat),flow?flowPanel(cat):shiftPanel(cat)];
+  return [flow?periodCard(cat,sel,false):null,trackCalendar(cat),flow?flowPanel(cat):shiftPanel(cat)];
 }
 function trackerHomeBits(cat){
   if(cat.tracker==='flow'){
@@ -7385,7 +7400,7 @@ function renderCatScreen(){
     form,
     h('div',{class:'entry-list',id:'catEntries'},
       list.length?list.map(entryCard):h('p',{class:'muted',id:'catEmpty'},'Nothing written.')),
-    type.id==='tracker'?null:categoryBrowser(cat));
+    type.id==='tracker'?trackerEntries(cat):categoryBrowser(cat));
   fillAreas();
   if(type.id==='sky')paintSkySearch();
   if(type.id==='sketch')mountSketch();
