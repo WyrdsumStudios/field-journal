@@ -4379,6 +4379,95 @@ function shiftBounds(sh,date){
   if(end<start)e.setDate(e.getDate()+1);
   return {start:s,end:e};
 }
+function shiftSpan(sh,date){
+  const timed=shiftBounds(sh,date);
+  if(timed)return {start:timed.start,end:timed.end,allDay:false};
+  const start=cleanTime(sh&&sh.start),end=cleanTime(sh&&sh.end);
+  const s=parse(date),e=parse(date);
+  e.setDate(e.getDate()+1);
+  e.setHours(0,0,0,0);
+  if(!start&&!end){
+    s.setHours(0,0,0,0);
+    return {start:s,end:e,allDay:true};
+  }
+  if(start){
+    const [ah,am]=start.split(':').map(Number);
+    s.setHours(ah,am,0,0);
+    return {start:s,end:e,allDay:false};
+  }
+  s.setHours(0,0,0,0);
+  const [bh,bm]=end.split(':').map(Number);
+  const endAt=parse(date);
+  endAt.setHours(bh,bm,0,0);
+  return {start:s,end:endAt,allDay:false};
+}
+function nextOpenShift(cat,now){
+  const when=now||new Date();
+  let best=null;
+  const dates=Object.keys((cat&&cat.shifts)||{}).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d));
+  dates.forEach(date=>{
+    shiftsOn(cat,date).forEach(sh=>{
+      const span=shiftSpan(sh,date);
+      if(!span||when>=span.end)return;
+      const onNow=when>=span.start;
+      const cand={date,sh,start:span.start,end:span.end,onNow,allDay:!!span.allDay};
+      if(!best){best=cand;return}
+      if(cand.onNow!==best.onNow){if(cand.onNow)best=cand;return}
+      if(cand.start<best.start)best=cand;
+      else if(+cand.start===+best.start&&String(sh.id||'')<String(best.sh.id||''))best=cand;
+    });
+  });
+  return best;
+}
+function nextShiftDayBit(date,now){
+  const when=now||new Date();
+  const today=key(when);
+  const days=daySpan(today,date);
+  const year=parse(date).getFullYear();
+  const dayBit=fmt(date)+(year!==when.getFullYear()?`, ${year}`:'');
+  if(days===0)return `Today, ${dayBit}`;
+  if(days===1)return `Tomorrow, ${dayBit}`;
+  if(days>=2&&days<=6)return `in ${days} days, ${dayBit}`;
+  return dayBit;
+}
+function nextShiftTimeBit(sh){
+  const start=fmtClock(sh&&sh.start),end=fmtClock(sh&&sh.end);
+  if(start&&end)return `${start} to ${end}`;
+  if(start||end)return start||end;
+  return 'All day';
+}
+function nextShiftText(cat,now){
+  const when=now||new Date();
+  const hit=nextOpenShift(cat,when);
+  if(!hit)return 'No upcoming shifts';
+  const label=cleanLabel(hit.sh.label);
+  const withLabel=text=>label?`${text} · ${label}`:text;
+  if(hit.onNow){
+    if(hit.allDay)return withLabel('Shift on now · all day');
+    const end=fmtClock(hit.sh.end);
+    if(end)return withLabel(`Shift on now · ends ${end}`);
+    return withLabel('Shift on now');
+  }
+  return withLabel(`Next shift: ${nextShiftDayBit(hit.date,when)} - ${nextShiftTimeBit(hit.sh)}`);
+}
+function nextShiftNode(cat,now){
+  const text=nextShiftText(cat,now);
+  const hit=nextOpenShift(cat,now);
+  const cls=['next-shift',hit&&hit.onNow?'on-now':'',hit?'':'none'].filter(Boolean).join(' ');
+  return h('p',{class:cls,'data-next-shift':cat.id,'data-next-text':text},text);
+}
+function refreshNextShifts(){
+  const home=$('home');
+  if(home&&home.hidden)return;
+  document.querySelectorAll('[data-next-shift]').forEach(el=>{
+    const id=el.getAttribute('data-next-shift');
+    const cat=(state.categories||[]).find(c=>c&&c.id===id);
+    if(!cat||cat.type!=='tracker'||cat.tracker==='flow')return;
+    const next=nextShiftNode(cat);
+    if(el.getAttribute('data-next-text')===next.getAttribute('data-next-text'))return;
+    el.replaceWith(next);
+  });
+}
 function workedMinutes(sh,date,now){
   const bounds=shiftBounds(sh,date);
   if(!bounds)return 0;
@@ -5141,9 +5230,10 @@ function trackerHomeBits(cat){
       stats&&stats.cycleDay!=null?h('p',{class:'muted sm cycle-day','data-cycle-day':String(stats.cycleDay)},`Cycle day ${stats.cycleDay}`):null
     ].filter(Boolean);
   }
-  const lines=shiftsOn(cat,sel).map(sh=>h('div',{class:'home-shift','data-shift':sh.id},
+  const lines=[nextShiftNode(cat)];
+  shiftsOn(cat,sel).forEach(sh=>lines.push(h('div',{class:'home-shift','data-shift':sh.id},
     shiftWhenNode(cat,sh),
-    shiftMeta(cat,sh)||(!cleanTime(sh.start)||!cleanTime(sh.end)?h('p',{class:'accent sm shift-hours'},formatHours(shiftMinutes(sh))):null)));
+    shiftMeta(cat,sh)||(!cleanTime(sh.start)||!cleanTime(sh.end)?h('p',{class:'accent sm shift-hours'},formatHours(shiftMinutes(sh))):null))));
   const week=weekDates(sel).reduce((n,day)=>n+dayShiftMinutes(cat,day),0);
   if(week)lines.push(h('p',{class:'muted sm home-week','data-week-hours':String(week)},`This week ${formatHours(week)}`));
   const summary=paySummaryNode(cat,sel);
@@ -11474,10 +11564,11 @@ setInterval(()=>{
   const el=$('watchTime');
   if(el)el.textContent=formatClock(watchElapsed());
 },250);
+setInterval(()=>{if(!document.hidden)refreshNextShifts()},60000);
 document.addEventListener('visibilitychange',()=>{
   const el=$('watchTime');
   if(el)el.textContent=formatClock(watchElapsed());
-  if(!document.hidden)syncNow();
+  if(!document.hidden){refreshNextShifts();syncNow()}
 });
 window.addEventListener('focus',()=>{if(!document.hidden)syncNow()});
 window.addEventListener('online',()=>{ensureVisibleWeather();syncNow()});
@@ -11493,7 +11584,7 @@ document.addEventListener('focusout',()=>{
   },40);
 });
 if(location.hostname==='localhost'||location.hostname==='127.0.0.1'){
-  window.__fr={auto(){render({auto:true})},paint(){render()},hold(){return renderAutoHold}};
+  window.__fr={auto(){render({auto:true})},paint(){render()},hold(){return renderAutoHold},nextShift(id,now){const cat=(state.categories||[]).find(c=>c&&c.id===id);return cat?nextShiftText(cat,now||new Date()):''},refreshNext(){refreshNextShifts()}};
 }
 render();
 bootSync();

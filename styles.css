@@ -223,6 +223,9 @@ textarea.field{min-height:4.5rem;resize:vertical}
 .shift-time-input:focus+.shift-time-face{outline:2px solid var(--accent);outline-offset:1px}
 input[type="date"].field{color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:.6rem;font-family:inherit;min-height:2.75rem;color-scheme:light}
 .home-shift,.day-shift{margin-top:.45rem}
+.next-shift{margin:.55rem 0 0;padding:.5rem .65rem;border:1px solid var(--line);border-radius:.65rem;background:color-mix(in srgb, var(--accent) 12%, var(--surface));color:var(--ink);font-size:1.02rem;line-height:1.4;overflow-wrap:anywhere}
+.next-shift.on-now{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 18%, var(--surface))}
+.next-shift.none{color:var(--muted);background:transparent;border-style:dashed}
 .home-week{margin:.35rem 0 0}
 .shift-head{align-items:baseline;margin:1.15rem 0 .35rem}
 .shift-head .block-heading{margin:0}
@@ -496,6 +499,9 @@ html[data-look="vine"] .pill,html[data-look="vine"] .circle{background:#f4f8ec;b
 html[data-look="retro"] .card,html[data-look="retro"] .entry-card,html[data-look="retro"] .day-block,html[data-look="retro"] .new-cat,html[data-look="retro"] .look-opt,html[data-look="retro"] .field,html[data-look="retro"] .pill,html[data-look="retro"] .btn,html[data-look="retro"] .circle,html[data-look="retro"] .chip,html[data-look="retro"] .thumb-open{border-radius:.25rem}
 html[data-look="retro"] .card,html[data-look="retro"] .entry-card,html[data-look="retro"] .day-block,html[data-look="retro"] .new-cat{background:#8ae04f;color:#14240f;border:3px solid #0e3012;box-shadow:inset 3px 3px 0 #d7ff9e,inset -3px -3px 0 #2f7a18,4px 4px 0 #041a06}
 html[data-look="retro"] .card .muted,html[data-look="retro"] .entry-card .muted,html[data-look="retro"] .day-block .muted,html[data-look="retro"] .look-panel .muted{color:#245018}
+html[data-look="retro"] .next-shift{background:#d6ff9a;border:2px solid #0e3012;border-radius:.25rem;color:#14240f}
+html[data-look="retro"] .next-shift.on-now{background:#c8e878;border-color:#123d16}
+html[data-look="retro"] .next-shift.none{background:transparent;color:#245018;border-style:dashed}
 html[data-look="retro"] .card > h2,html[data-look="retro"] .look-head,html[data-look="retro"] .card > .cal-head,html[data-look="retro"] .cat-card > .row:first-child,html[data-look="retro"] .goal-card > .row:first-child,html[data-look="retro"] .entry-card > .top-row,html[data-look="retro"] #newCatForm > h3,html[data-look="retro"] #newGoalForm > h3{background:#123d16;color:#e4ff8a;margin:-1rem -1rem .75rem;padding:.55rem .85rem}
 html[data-look="retro"] .day-item > .top-row{background:#123d16;color:#e4ff8a;margin:-.75rem -.75rem .55rem;padding:.5rem .75rem}
 html[data-look="retro"] .cat-heading{background:#123d16;color:#e4ff8a;padding:.4rem .7rem}
