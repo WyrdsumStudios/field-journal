@@ -7002,13 +7002,28 @@ function skyReadout(e,cat,interactive,live){
   const status=window.Sky&&when?Sky.status(cat&&cat.skyPlanet||'Venus',when):'';
   const up=window.Sky&&when&&located?Sky.whatsUp(skyNum(sky.lat),skyNum(sky.lng),when):'';
   return [
-    located?h('p',{class:'muted sm sky-caption',id:live?'skyCaption':false},place+' · '+sky.time):h('p',{class:'muted sm'},'Add a place, or a latitude and longitude.'),
+    h('p',{class:'muted sm sky-caption',id:live?'skyCaption':false},located?place+' · '+sky.time:'Add a place, or a latitude and longitude.'),
     skyCanvas('all',e,cat,interactive,live),
     cat&&cat.skyHorizon?skyCanvas('horizon',e,cat,interactive,live):null,
     (located||live)?h('p',{class:'sky-status',id:live?'skyStatus':false,hidden:!status},status):null,
     (located||live)?h('p',{class:'muted sm sky-up',id:live?'skyUp':false,hidden:!up},up):null,
-    skyCanvas('path',e,cat,interactive,live)
+    skyCanvas('path',e,cat,interactive,live),
+    skySignsBlock(e,live)
   ];
+}
+function skySignsBlock(e,live){
+  const sky=e&&e.sky;
+  const located=!!(sky&&Number.isFinite(skyNum(sky.lat))&&Number.isFinite(skyNum(sky.lng)));
+  const when=located?skyWhen(e.date,sky):null;
+  const rows=located&&when&&window.Sky&&Sky.ourSigns?Sky.ourSigns(skyNum(sky.lat),skyNum(sky.lng),when):[];
+  const cards=rows.length?rows.map(row=>h('article',{class:'sky-sign sky-sign-'+row.id.toLowerCase()},
+    h('h3',{class:'sky-sign-title'},row.title),
+    h('p',{class:'sky-sign-blurb'},row.blurb),
+    h('p',{class:'sky-sign-where'},row.where)
+  )):[h('p',{class:'muted sm'},'Add a place to see where Taurus and Libra are, and when each one rises.')];
+  return h('div',{class:'sky-signs',id:live?'skySigns':false},
+    h('p',{class:'lbl'},'Our signs'),
+    ...cards);
 }
 function readSkyFields(){
   if(!$('skyLat'))return;
@@ -7049,10 +7064,14 @@ function repaintSkyLive(skipPath){
   }
   if(window.Astro)Astro.update(when);
   const cap=$('skyCaption');
-  if(cap&&ready){
-    const place=(draft.sky.name||'').trim()||(Number(draft.sky.lat).toFixed(2)+', '+Number(draft.sky.lng).toFixed(2));
-    cap.textContent=place+' · '+draft.sky.time;
+  if(cap){
+    if(ready){
+      const place=(draft.sky.name||'').trim()||(Number(draft.sky.lat).toFixed(2)+', '+Number(draft.sky.lng).toFixed(2));
+      cap.textContent=place+' · '+draft.sky.time;
+    }else cap.textContent='Add a place, or a latitude and longitude.';
   }
+  const signs=$('skySigns');
+  if(signs)signs.replaceWith(skySignsBlock({date:sel,sky:draft.sky},true));
 }
 function onSkyTime(ev){
   readSkyFields();

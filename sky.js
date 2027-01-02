@@ -232,6 +232,235 @@
     return boxes.some(o=>!(box.r<o.l||box.l>o.r||box.b<o.t||box.t>o.b));
   }
 
+  /* Taurus and Libra stay marked as a pair, apart from the Highlight picker. */
+  const OUR_SIGNS=[
+    {id:'Tau',body:'Star1',title:"Taurus ♉, Hayley's sign",color:'#f0b45a',ink:'rgba(255,214,150,.98)',
+      marks:[
+        {name:'Aldebaran',ra:68.98,dec:16.51,note:"the orange eye of the bull"},
+        {name:'Elnath',ra:81.57,dec:28.61,note:'tip of the northern horn'},
+        {name:'Pleiades',ra:56.87,dec:24.12,note:'Seven Sisters'},
+        {name:'Hyades',ra:66.75,dec:15.87,note:"the bull's face"}
+      ],
+      blurb:"Aldebaran is the orange eye of the bull. The Pleiades, the Seven Sisters, and the Hyades sit in Taurus. Elnath marks the tip of the northern horn."},
+    {id:'Lib',body:'Star2',title:"Libra ♎, Dom's sign",color:'#7ee0c8',ink:'rgba(186,245,230,.98)',
+      marks:[
+        {name:'Zubeneschamali',ra:-130.75,dec:-9.38,note:'beta Librae, brightest, said to look greenish'},
+        {name:'Zubenelgenubi',ra:-137.28,dec:-16.04,note:'alpha Librae, a double you can split with binoculars'},
+        {name:'Zubenelhakrabi',ra:-126.12,dec:-14.79,note:'gamma Librae'},
+        {name:'Brachium',ra:-133.98,dec:-25.28,note:'sigma Librae'}
+      ],
+      blurb:'Zubeneschamali, beta Librae, is the brightest and is said to look greenish. Zubenelgenubi, alpha Librae, is a double you can split with binoculars. Zubenelhakrabi (gamma) and Brachium (sigma) complete the scales. Libra was once the claws of Scorpius.'}
+  ];
+  const SIGN_STARS=new Set(['Aldebaran','Elnath','Zubeneschamali','Zubenelgenubi','Zubenelhakrabi','Brachium']);
+  function ourSign(id){return OUR_SIGNS.find(s=>s.id===id)||null}
+  function compassWord(az){
+    const names=['north','northeast','east','southeast','south','southwest','west','northwest'];
+    return names[Math.round(wrap(az)/45)%8];
+  }
+  function clockLabel(when,now){
+    if(!when||!now)return '';
+    const t=when.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+    if(when.toDateString()===now.toDateString())return t;
+    const next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+    if(when.toDateString()===next.toDateString())return t+' tomorrow';
+    return when.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  }
+  function defineSignStar(sign,con){
+    const A=lib();
+    const raHours=wrap(con.ra)/15;
+    A.DefineStar(A.Body[sign.body],raHours,con.dec,200);
+    return A.Body[sign.body];
+  }
+  function signHorizon(sign,con,date,observer){
+    const A=lib();
+    const body=defineSignStar(sign,con);
+    const time=A.MakeTime(date);
+    const eq=A.Equator(body,time,observer,true,true);
+    const hor=A.Horizon(time,observer,eq.ra,eq.dec,'normal');
+    return {alt:hor.altitude,az:hor.azimuth,body};
+  }
+  function nextRiseSet(body,observer,date,dir){
+    const A=lib();
+    try{
+      const hit=A.SearchRiseSet(body,observer,dir,date,2);
+      return hit&&hit.date?hit.date:null;
+    }catch(e){return null}
+  }
+  function signReport(lat,lng,date){
+    if(!ready()||!Number.isFinite(lat)||!Number.isFinite(lng)||!date)return [];
+    const A=lib();
+    const D=data();
+    const observer=new A.Observer(lat,lng,0);
+    return OUR_SIGNS.map(sign=>{
+      const con=D.cons.find(c=>c.id===sign.id);
+      const view=signHorizon(sign,con,date,observer);
+      const up=view.alt>0;
+      let where='';
+      if(up){
+        const set=nextRiseSet(view.body,observer,date,-1);
+        where=sign.title.split(',')[0]+' is up, '+Math.round(view.alt)+'° high in the '+compassWord(view.az)+'.';
+        if(set)where+=' It sets around '+clockLabel(set,date)+'.';
+      }else{
+        const rise=nextRiseSet(view.body,observer,date,1);
+        where=sign.title.split(',')[0]+' is below the horizon, toward the '+compassWord(view.az)+'.';
+        if(rise){
+          let riseAz=view.az;
+          try{riseAz=signHorizon(sign,con,rise,observer).az}catch(e){}
+          where+=' It rises around '+clockLabel(rise,date)+' in the '+compassWord(riseAz)+'.';
+        }else where+=' It stays below the horizon from here over the next two days.';
+      }
+      return {id:sign.id,title:sign.title,color:sign.color,blurb:sign.blurb,where,up,alt:view.alt,az:view.az};
+    });
+  }
+  function markPoint(mark,frame,place){
+    const A=frame.A;
+    const sph=new A.Spherical(mark.dec,mark.ra,1);
+    const hv=A.RotateVector(frame.rot,A.VectorFromSphere(sph,frame.time));
+    const hor=A.HorizonFromVector(hv,'normal');
+    const p=place(hor.lon,hor.lat,false);
+    return p?{p,alt:hor.lat,az:hor.lon}:null;
+  }
+  function glowStar(ctx,x,y,mag,color){
+    ctx.save();
+    ctx.shadowColor=color;
+    ctx.shadowBlur=16;
+    ctx.beginPath();
+    ctx.arc(x,y,starSize(mag)+1.35,0,Math.PI*2);
+    ctx.fillStyle=color;
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x,y,Math.max(1.15,starSize(mag)*0.72),0,Math.PI*2);
+    ctx.fillStyle='#fffaf2';
+    ctx.fill();
+  }
+  function strokeSignFigure(ctx,con,frame,place,color){
+    const A=frame.A;
+    ctx.save();
+    ctx.strokeStyle=color;
+    ctx.shadowColor=color;
+    ctx.shadowBlur=10;
+    ctx.lineWidth=2.15;
+    ctx.lineCap='round';
+    con.lines.forEach(flat=>{
+      let prev=null;
+      for(let i=0;i<flat.length;i+=2){
+        const sph=new A.Spherical(flat[i+1],flat[i],1);
+        const eq=A.VectorFromSphere(sph,frame.time);
+        const hv=A.RotateVector(frame.rot,eq);
+        const hor=A.HorizonFromVector(hv,'normal');
+        const p=place(hor.lon,hor.lat,true);
+        if(prev&&p){
+          ctx.beginPath();
+          ctx.moveTo(prev.x,prev.y);
+          ctx.lineTo(p.x,p.y);
+          ctx.stroke();
+        }
+        prev=p;
+      }
+    });
+    ctx.restore();
+  }
+  function signLabel(ctx,text,x,y,size,color,placed,bounds,force){
+    const tries=[[0,0,'center'],[0,-16,'center'],[0,16,'center'],[18,-12,'left'],[-18,-12,'right'],[18,12,'left'],[-18,12,'right'],[0,-30,'center'],[0,30,'center']];
+    for(let i=0;i<tries.length;i++){
+      const spot=clampSignLabel(ctx,text,x+tries[i][0],y+tries[i][1],size,tries[i][2],bounds);
+      const box=drawSignText(ctx,text,spot.x,spot.y,size,color,spot.align,placed,false);
+      if(box)return box;
+    }
+    if(!force)return null;
+    const spot=clampSignLabel(ctx,text,x,y-18,size,'center',bounds);
+    return drawSignText(ctx,text,spot.x,spot.y,size,color,spot.align,placed,true);
+  }
+  function clampSignLabel(ctx,text,x,y,size,align,bounds){
+    if(!bounds)return {x,y,align:align||'center'};
+    ctx.font=size+'px Georgia, "Iowan Old Style", serif';
+    const w=ctx.measureText(text).width;
+    let use=align||'center';
+    let left=use==='left'?x:use==='right'?x-w:x-w/2;
+    if(left<bounds.l){left=bounds.l;use='left';x=left}
+    if(left+w>bounds.r){left=bounds.r-w;use='right';x=bounds.r}
+    y=Math.max(bounds.t+size*0.7,Math.min(bounds.b-size*0.7,y));
+    if(use==='left')x=left;
+    else if(use==='right')x=left+w;
+    else x=left+w/2;
+    return {x,y,align:use};
+  }
+  function drawSignText(ctx,text,x,y,size,color,align,boxes,force){
+    ctx.font=size+'px Georgia, "Iowan Old Style", serif';
+    const w=ctx.measureText(text).width;
+    const left=(align==='left'?x:align==='right'?x-w:x-w/2);
+    const box={l:left-2,t:y-size*0.7,r:left+w+2,b:y+size*0.7};
+    if(!force&&boxes&&hitsBox(box,boxes))return null;
+    ctx.save();
+    ctx.lineWidth=3.2;
+    ctx.strokeStyle='rgba(7,11,20,.82)';
+    ctx.lineJoin='round';
+    ctx.textAlign=align||'center';
+    ctx.textBaseline='middle';
+    ctx.strokeText(text,x,y);
+    ctx.fillStyle=color;
+    ctx.fillText(text,x,y);
+    ctx.restore();
+    if(boxes)boxes.push(box);
+    return box;
+  }
+  function paintOurSigns(ctx,opts,frame,place,placed,hits,bounds){
+    const D=data();
+    const observer=frame.observer;
+    OUR_SIGNS.forEach(sign=>{
+      const con=D.cons.find(c=>c.id===sign.id);
+      if(!con)return;
+      let view;
+      try{view=signHorizon(sign,con,opts.date,observer)}catch(e){return}
+      strokeSignFigure(ctx,con,frame,place,sign.color);
+      const seen=[];
+      con.lines.forEach(flat=>{
+        for(let i=0;i<flat.length;i+=2){
+          const mark={ra:flat[i],dec:flat[i+1]};
+          const at=markPoint(mark,frame,place);
+          if(!at)continue;
+          seen.push(at.p);
+          const star=D.stars.find(s=>Math.abs(s[0]-mark.ra)<0.02&&Math.abs(s[1]-mark.dec)<0.02);
+          glowStar(ctx,at.p.x,at.p.y,star?star[2]:3.2,sign.color);
+        }
+      });
+      sign.marks.forEach(mark=>{
+        const at=markPoint(mark,frame,place);
+        if(!at)return;
+        seen.push(at.p);
+        glowStar(ctx,at.p.x,at.p.y,mark.name==='Aldebaran'?0.9:2.4,sign.color);
+        signLabel(ctx,mark.name,at.p.x,at.p.y-14,12,sign.ink,placed,bounds,true);
+        hits.push({kind:'star',name:mark.name,x:at.p.x,y:at.p.y,r:14});
+      });
+      if(seen.length){
+        const A=frame.A;
+        const sph=new A.Spherical(con.dec,con.ra,1);
+        const hv=A.RotateVector(frame.rot,A.VectorFromSphere(sph,frame.time));
+        const hor=A.HorizonFromVector(hv,'normal');
+        const mid=place(hor.lon,hor.lat,false);
+        const p=mid||{x:seen.reduce((n,q)=>n+q.x,0)/seen.length,y:seen.reduce((n,q)=>n+q.y,0)/seen.length};
+        signLabel(ctx,sign.title,p.x,p.y-22,14,sign.ink,placed,bounds,true);
+        hits.push({kind:'con',name:sign.title,x:p.x,y:p.y,r:16});
+      }else{
+        const p=place(view.az,0,true);
+        if(p){
+          ctx.save();
+          ctx.strokeStyle=sign.color;
+          ctx.shadowColor=sign.color;
+          ctx.shadowBlur=12;
+          ctx.lineWidth=1.8;
+          ctx.beginPath();
+          ctx.arc(p.x,p.y,8,0,Math.PI*2);
+          ctx.stroke();
+          ctx.restore();
+          const inward=bounds&&bounds.cx!=null?{x:p.x+(bounds.cx-p.x)*0.16,y:p.y+(bounds.cy-p.y)*0.16}:p;
+          signLabel(ctx,sign.title,inward.x,inward.y,13,sign.ink,placed,bounds,true);
+          hits.push({kind:'con',name:sign.title,x:p.x,y:p.y,r:16});
+        }
+      }
+    });
+  }
   function drawAllSky(canvas,opts){
     if(!canvas)return;
     const w=640,h=640,cx=320,cy=320,R=286;
@@ -275,6 +504,7 @@
     });
     const highlight=opts.highlight||'Tau';
     D.cons.forEach(con=>{
+      if(ourSign(con.id))return;
       const on=con.id===highlight;
       ctx.strokeStyle=on?'rgba(243,226,196,.92)':'rgba(176,190,210,.28)';
       ctx.lineWidth=on?1.7:1;
@@ -304,7 +534,7 @@
       ctx.fillStyle=s.mag<1.5?'#f7f4ee':'rgba(214,224,236,.88)';
       ctx.fill();
       if(s.name)hits.push({kind:'star',name:s.name,x:s.x,y:s.y,r:Math.max(10,starSize(s.mag)+8)});
-      if(s.name&&s.mag<=1.5&&!(highlight==='Tau'&&s.name==='Aldebaran')){
+      if(s.name&&s.mag<=1.5&&!SIGN_STARS.has(s.name)){
         labelBox(ctx,s.name,s.x,s.y-starSize(s.mag)-8,11,'rgba(236,228,210,.82)','center',placed);
       }
     });
@@ -326,6 +556,7 @@
       hits.push({kind:'planet',name:body.label,x:p.x,y:p.y,r:16});
     });
     D.cons.forEach(con=>{
+      if(ourSign(con.id))return;
       const sph=new A.Spherical(con.dec,con.ra,1);
       const hv=A.RotateVector(frame.rot,A.VectorFromSphere(sph,frame.time));
       const hor=A.HorizonFromVector(hv,'normal');
@@ -340,21 +571,7 @@
       if(on)labelBox(ctx,con.name,p.x,p.y,size,color,'center',placed);
       hits.push({kind:'con',name:con.name,x:p.x,y:p.y,r:14});
     });
-    if(highlight==='Tau'){
-      const alde=starPx.find(s=>s&&s.name==='Aldebaran');
-      if(alde){
-        labelBox(ctx,'Aldebaran',alde.x+16,alde.y-12,12,'rgba(246,232,206,.95)','left');
-        hits.push({kind:'star',name:'Aldebaran',x:alde.x,y:alde.y,r:14});
-      }
-      const sph=new A.Spherical(D.pleiades[1],D.pleiades[0],1);
-      const hv=A.RotateVector(frame.rot,A.VectorFromSphere(sph,frame.time));
-      const hor=A.HorizonFromVector(hv,'normal');
-      const ple=plot(hor.lon,hor.lat);
-      if(ple){
-        labelBox(ctx,'Pleiades',ple.x,ple.y-12,12,'rgba(246,232,206,.95)','center');
-        hits.push({kind:'star',name:'Pleiades',x:ple.x,y:ple.y,r:14});
-      }
-    }
+    paintOurSigns(ctx,opts,frame,(az,alt)=>plot(az,alt),placed,hits,{l:28,t:22,r:612,b:618,cx:320,cy:320});
     ctx.restore();
     ctx.beginPath();
     ctx.arc(cx,cy,R,0,Math.PI*2);
@@ -478,6 +695,7 @@
       ctx.stroke();
     });
     D.cons.forEach(con=>{
+      if(ourSign(con.id))return;
       const on=con.id===highlight;
       ctx.strokeStyle=on?'rgba(243,226,196,.92)':'rgba(176,190,210,.28)';
       ctx.lineWidth=on?1.7:1;
@@ -516,7 +734,7 @@
       ctx.fillStyle=s.mag<1.5?'#f7f4ee':'rgba(214,224,236,.88)';
       ctx.fill();
       if(s.name)hits.push({kind:'star',name:s.name,x:s.x,y:s.y,r:Math.max(10,starSize(s.mag)+8)});
-      if(s.name&&s.mag<=1.5&&!(highlight==='Tau'&&s.name==='Aldebaran')){
+      if(s.name&&s.mag<=1.5&&!SIGN_STARS.has(s.name)){
         labelBox(ctx,s.name,s.x,s.y-starSize(s.mag)-8,11,'rgba(236,228,210,.82)','center',placed);
       }
     });
@@ -538,6 +756,7 @@
       hits.push({kind:'planet',name:body.label,x:p.x,y:p.y,r:16});
     });
     D.cons.forEach(con=>{
+      if(ourSign(con.id))return;
       const sph=new A.Spherical(con.dec,con.ra,1);
       const hv=A.RotateVector(frame.rot,A.VectorFromSphere(sph,frame.time));
       const hor=A.HorizonFromVector(hv,'normal');
@@ -551,21 +770,7 @@
       labelBox(ctx,con.name,p.x,p.y,size,color,'center',placed);
       hits.push({kind:'con',name:con.name,x:p.x,y:p.y,r:14});
     });
-    if(highlight==='Tau'){
-      const alde=starPx.find(s=>s&&s.name==='Aldebaran');
-      if(alde){
-        labelBox(ctx,'Aldebaran',alde.x+16,alde.y-12,12,'rgba(246,232,206,.95)','left');
-        hits.push({kind:'star',name:'Aldebaran',x:alde.x,y:alde.y,r:14});
-      }
-      const sph=new A.Spherical(D.pleiades[1],D.pleiades[0],1);
-      const hv=A.RotateVector(frame.rot,A.VectorFromSphere(sph,frame.time));
-      const hor=A.HorizonFromVector(hv,'normal');
-      const ple=projectStrip(hor.lon,hor.lat,facing,g,false);
-      if(ple){
-        labelBox(ctx,'Pleiades',ple.x,ple.y-12,12,'rgba(246,232,206,.95)','center');
-        hits.push({kind:'star',name:'Pleiades',x:ple.x,y:ple.y,r:14});
-      }
-    }
+    paintOurSigns(ctx,opts,frame,(az,alt,loose)=>projectStrip(az,alt,facing,g,!!loose),placed,hits,{l:g.padX,t:g.padTop,r:g.w-g.padX,b:g.horizonY-4});
     ctx.restore();
     ctx.strokeStyle='rgba(232,220,196,.7)';
     ctx.lineWidth=1.4;
@@ -668,9 +873,11 @@
       const sph=A.SphereFromVector(hv);
       const rel=angDiff(origin,sph.lon);
       if(rel<min+4||rel>max-4)return;
+      const sign=ourSign(con.id);
       const on=con.id===(opts.highlight||'Tau');
-      labelBox(ctx,con.name,xOf(rel),yOf(0)+(on?-34:30),on?14:12,on?'rgba(246,232,206,.95)':'rgba(214,204,180,.72)','center');
-      hits.push({kind:'con',name:con.name,x:xOf(rel),y:yOf(0),r:16});
+      const label=sign?sign.title:con.name;
+      labelBox(ctx,label,xOf(rel),yOf(0)+(sign||on?-34:30),sign||on?14:12,sign?sign.ink:on?'rgba(246,232,206,.95)':'rgba(214,204,180,.72)','center');
+      hits.push({kind:'con',name:label,x:xOf(rel),y:yOf(0),r:16});
     });
     ctx.lineCap='round';
     ctx.lineJoin='round';
@@ -907,6 +1114,7 @@
     drawAllSky,
     drawHorizon,
     drawPath,
+    ourSigns:signReport,
     pick
   };
 })(window);
